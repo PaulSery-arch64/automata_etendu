@@ -69,3 +69,38 @@ __all__ = [
     "trace_dfa",
     "trace_nfa",
 ]
+
+from .analysis_ext import (
+    coaccessible_states,
+    enumerate_accepted_words,
+    is_complete_dfa,
+    scc_count_dfa,
+    trim_states,
+)
+from .codes_ext import is_biprefix, is_prefix_free, is_suffix_free, unique_decode
+from .dfa_algorithms_ext import (
+    are_isomorphic_dfa,
+    dfa_trace_to_html,
+    hopcroft_partition,
+    residual_language_words,
+)
+from .export import dfa_to_dot, dfa_to_json, dfa_to_tikz
+from .grammars_ext import cyk_accepts, is_cnf, normalize_productions, solve_arden_2vars
+from .properties import (
+    PumpingWitness,
+    are_equivalent_dfa,
+    find_equivalence_counterexample,
+    is_empty_dfa,
+    is_finite_dfa,
+    is_included_dfa,
+    pumping_check_dfa,
+    reachable_states,
+)
+from .regex_ops_ext import (
+    BrzozowskiNode,
+    brzozowski_derivative,
+    complete_dfa,
+    product_dfa,
+    reverse_dfa,
+    reverse_word,
+)
