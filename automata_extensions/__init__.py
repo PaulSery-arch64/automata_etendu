@@ -104,3 +104,6 @@ from .regex_ops_ext import (
     reverse_dfa,
     reverse_word,
 )
+
+from .conversions_ext import has_cycle_dfa, minimize_dfa, nfa_to_dfa_subset
+from .export_diagrams_ext import dfa_to_mermaid, dfa_to_svg
