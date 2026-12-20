@@ -2,49 +2,46 @@
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage[french]{babel}
-\usepackage{geometry}
-\usepackage{listings}
+\usepackage[margin=2.2cm]{geometry}
 \usepackage{hyperref}
-\geometry{margin=2.2cm}
+\usepackage{enumitem}
 
-\lstset{
-  basicstyle=\ttfamily\small,
-  breaklines=true,
-  frame=single
-}
-
-\title{Documentation --- \texttt{automata-etendu} (\texttt{automata\_extensions})}
-\author{Paul Séry --- UE INF352 (L2 MIN, UGA -- DSDA Valence)}
+\title{\textbf{automata\_etendu} -- Documentation du projet INF352}
+\author{Paul SÉRY -- Université Grenoble Alpes (DSDA Valence)}
 \date{Décembre 2026}
 
 \begin{document}
 \maketitle
 
-\section{Contexte}
-Extension non intrusive de \texttt{automata-lib} (version figée \texttt{9.2.0}) reposant sur l'héritage multiple et des mixins sans modifier les sources d'origine.
+\section{Présentation et architecture}
+Extension modulaire de \texttt{automata-lib} (version \texttt{9.2.0}) développée sans modifier le code source d'origine. L'architecture repose sur l'héritage multiple et des mixins afin de préserver l'immuabilité des automates (chaque opération retourne un nouvel objet).
 
-\section{Architecture}
-\begin{itemize}
-  \item \texttt{automata\_extensions/fa/} : \texttt{base.py}, \texttt{dfa.py}, \texttt{nfa.py}, \texttt{gnfa.py}.
-  \item \texttt{automata\_extensions/fa/mixins/} : \texttt{analyse.py}, \texttt{conversions.py}, \texttt{grammaire.py}, \texttt{visualisation.py}.
-  \item \texttt{automata\_extensions/\{pda,regex,tm\}/mixins/} : dossiers préparés pour les extensions futures.
-  \item \texttt{tests/} : \texttt{test\_analyse\_complement\_scc.py}, \texttt{test\_mixins\_analyse.py}, \texttt{test\_relations\_minimize.py}.
+\section{Organisation du dépôt}
+\begin{itemize}[noitemsep]
+  \item \texttt{automata\_extensions/} : code source, mixins et points d'entrée.
+  \item \texttt{tests/} : suite de tests \texttt{pytest}.
+  \item \texttt{docs/documentation.tex} et \texttt{docs/documentation.pdf} : documentation du projet.
+  \item \texttt{LICENSE} : licence MIT conservée avec attribution explicite à \texttt{automata-lib}.
 \end{itemize}
 
-\section{Fonctionnalités vérifiées}
-\begin{itemize}
-  \item \textbf{Analyse} (\texttt{AnalyseMixin}) : parcours, accessibilité, coaccessibilité, élagage, complétion, complément, composantes fortement connexes, détection de cycle, relations et minimisation.
-  \item \textbf{Conversions} (\texttt{ConversionsMixin}) : renversement.
-  \item \textbf{Grammaires} (\texttt{GrammaireMixin}) : \texttt{to\_right\_linear\_grammar()}.
-  \item \textbf{Visualisation} (\texttt{VisualisationMixin}) : export DOT/graphe/SVG.
+\section{Points d'entrée exposés}
+\begin{itemize}[noitemsep]
+  \item \textbf{Automates finis (DFA)} : \texttt{complement\_dfa}, \texttt{product\_dfa}, \texttt{union\_dfa}.
+  \item \textbf{Expressions régulières et dérivées de Brzozowski} : \texttt{RegexNode}, \texttt{BrzozowskiNode}, \texttt{Union}, \texttt{parse\_regex}, \texttt{brzozowski\_derivative}.
+  \item \textbf{Grammaires et arbres} : \texttt{DerivationTree}, \texttt{normalize\_productions}.
+  \item \textbf{Exports} : \texttt{dfa\_to\_dot}, \texttt{dfa\_to\_svg}, \texttt{dfa\_to\_tikz}, \texttt{export\_diagrams\_ext}.
 \end{itemize}
 
-\section{Environnement et tests}
-\begin{lstlisting}
-source ../automata-etendu/.venv/bin/activate
-pytest -q
-\end{lstlisting}
+\section{Validation et contraintes connues}
+\begin{itemize}[noitemsep]
+  \item \textbf{Tests locaux} : 32/32 tests passés avec \texttt{pytest -v} sous Python \texttt{3.14.7} (repère de référence : \texttt{e40bd285}).
+  \item \textbf{Intégration continue} : GitHub Actions échoue sur \texttt{actions/checkout} (\texttt{mismatched algorithms: client sha1; server sha256}), problème lié à l'environnement CI et non à la logique de l'extension.
+\end{itemize}
 
-\section{Licence et attribution}
-Basé sur \texttt{automata-lib} (licence MIT, Caleb Evans). Licence conservée dans \texttt{LICENSE}.
+\section{Références}
+\begin{itemize}[noitemsep]
+  \item Dépôt public : \url{https://github.com/PaulSery-arch64/automata_etendu}
+  \item Vidéo de démonstration : \texttt{SERY\_Paul} (chaîne commune ; lien et métadonnées en commentaire épinglé).
+\end{itemize}
+
 \end{document}
