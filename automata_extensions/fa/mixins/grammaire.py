@@ -54,3 +54,21 @@ class GrammaireMixin:
             "terminals": {str(sym) for sym in input_symbols},
             "productions": productions,
         }
+    
+    def format_right_linear_grammar(
+        self,
+        *,
+        epsilon_symbol: str = "ε",
+        state_prefix: str = "A_",
+    ) -> str:
+        """Retourne une représentation texte lisible de la grammaire linéaire droite."""
+        grammar = self.to_right_linear_grammar(
+            epsilon_symbol=epsilon_symbol,
+            state_prefix=state_prefix,
+        )
+        lines = [f"Axiome : {grammar['start']}"]
+        for non_terminal in sorted(grammar["productions"]):
+            prods = sorted(grammar["productions"][non_terminal])
+            rhs = " | ".join(" ".join(sym for sym in prod) for prod in prods) or "∅"
+            lines.append(f"  {non_terminal} -> {rhs}")
+        return "\n".join(lines)
