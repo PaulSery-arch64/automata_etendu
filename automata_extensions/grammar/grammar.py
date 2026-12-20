@@ -42,12 +42,32 @@ class Grammar:
     start: str
     productions: Dict[str, Set[Tuple[str, ...]]]
 
-    def derive_step(self, sentential: Tuple[str, ...], non_terminal: str, prod: Tuple[str, ...]) -> Tuple[str, ...]:
+    def derive_step(
+        self,
+        sentential: Tuple[str, ...],
+        non_terminal: str,
+        prod: Tuple[str, ...],
+    ) -> Tuple[str, ...]:
         if non_terminal not in sentential:
             raise ValueError(f"{non_terminal} absent de la forme sententielle {sentential}")
         idx = sentential.index(non_terminal)
         rhs = () if prod == ("ε",) else prod
         return sentential[:idx] + rhs + sentential[idx + 1 :]
+
+    def nullable_non_terminals(self) -> Set[str]:
+        nullable: Set[str] = set()
+        changed = True
+        while changed:
+            changed = False
+            for lhs, rhss in self.productions.items():
+                if lhs in nullable:
+                    continue
+                for rhs in rhss:
+                    if rhs == ("ε",) or all(sym in nullable for sym in rhs):
+                        nullable.add(lhs)
+                        changed = True
+                        break
+        return nullable
 
 
 class RegularGrammar(Grammar):
@@ -73,3 +93,18 @@ class ContextFreeGrammar(Grammar):
 
     def is_cfg(self) -> bool:
         return all(lhs in self.non_terminals for lhs in self.productions)
+
+    def is_cnf(self) -> bool:
+        """Vérifie la forme normale de Chomsky (hors règle S -> ε)."""
+        for lhs, rhss in self.productions.items():
+            if lhs not in self.non_terminals:
+                return False
+            for rhs in rhss:
+                if rhs == ("ε",) and lhs == self.start:
+                    continue
+                if len(rhs) == 1 and rhs[0] in self.terminals:
+                    continue
+                if len(rhs) == 2 and rhs[0] in self.non_terminals and rhs[1] in self.non_terminals:
+                    continue
+                return False
+        return True

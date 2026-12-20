@@ -15,7 +15,6 @@ def myhill_nerode_partition(dfa: DFA) -> List[FrozenSet[str]]:
     classes: Dict[str, Set[str]] = {q: set() for q in minimized.states}
     for q in dfa.states:
         cur = dfa.initial_state
-        # Association par mot minimal atteignant q
         visited = {cur: ""}
         queue = deque([cur])
         while queue:
@@ -26,7 +25,9 @@ def myhill_nerode_partition(dfa: DFA) -> List[FrozenSet[str]]:
                     visited[v] = visited[u] + sym
                     queue.append(v)
         word = visited.get(q, "")
-        rep = minimized.read_input_stepwise(word)[-1] if word else minimized.initial_state
+        rep = minimized.initial_state
+        for sym in word:
+            rep = minimized.transitions[rep][sym]
         classes.setdefault(rep, set()).add(q)
     return [frozenset(s) for s in classes.values() if s]
 
@@ -61,6 +62,28 @@ class TransitionMonoid:
             alphabet=frozenset(dfa.input_symbols),
             elements=frozenset(elements),
         )
+
+    def compose(
+        self,
+        first: Tuple[Tuple[str, str], ...],
+        second: Tuple[Tuple[str, str], ...],
+    ) -> Tuple[Tuple[str, str], ...]:
+        map_second = dict(second)
+        return tuple((q, map_second[tgt]) for q, tgt in first)
+
+    def is_aperiodic(self, max_power: int = 16) -> bool:
+        for el in self.elements:
+            cur = el
+            found = False
+            for n in range(1, max_power + 1):
+                nxt = self.compose(cur, el)
+                if nxt == cur:
+                    found = True
+                    break
+                cur = nxt
+            if not found:
+                return False
+        return True
 
 
 @dataclass(frozen=True)
