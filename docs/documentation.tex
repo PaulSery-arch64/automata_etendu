@@ -1,0 +1,50 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{hyperref}
+\geometry{margin=2.2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single
+}
+
+\title{Documentation --- \texttt{automata-etendu} (\texttt{automata\_extensions})}
+\author{Paul Séry --- UE INF352 (L2 MIN, UGA -- DSDA Valence)}
+\date{Décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Contexte}
+Extension non intrusive de \texttt{automata-lib} (version figée \texttt{9.2.0}) reposant sur l'héritage multiple et des mixins sans modifier les sources d'origine.
+
+\section{Architecture}
+\begin{itemize}
+  \item \texttt{automata\_extensions/fa/} : \texttt{base.py}, \texttt{dfa.py}, \texttt{nfa.py}, \texttt{gnfa.py}.
+  \item \texttt{automata\_extensions/fa/mixins/} : \texttt{analyse.py}, \texttt{conversions.py}, \texttt{grammaire.py}, \texttt{visualisation.py}.
+  \item \texttt{automata\_extensions/\{pda,regex,tm\}/mixins/} : dossiers préparés pour les extensions futures.
+  \item \texttt{tests/} : \texttt{test\_analyse\_complement\_scc.py}, \texttt{test\_mixins\_analyse.py}, \texttt{test\_relations\_minimize.py}.
+\end{itemize}
+
+\section{Fonctionnalités vérifiées}
+\begin{itemize}
+  \item \textbf{Analyse} (\texttt{AnalyseMixin}) : parcours, accessibilité, coaccessibilité, élagage, complétion, complément, composantes fortement connexes, détection de cycle, relations et minimisation.
+  \item \textbf{Conversions} (\texttt{ConversionsMixin}) : renversement.
+  \item \textbf{Grammaires} (\texttt{GrammaireMixin}) : \texttt{to\_right\_linear\_grammar()}.
+  \item \textbf{Visualisation} (\texttt{VisualisationMixin}) : export DOT/graphe/SVG.
+\end{itemize}
+
+\section{Environnement et tests}
+\begin{lstlisting}
+source ../automata-etendu/.venv/bin/activate
+pytest -q
+\end{lstlisting}
+
+\section{Licence et attribution}
+Basé sur \texttt{automata-lib} (licence MIT, Caleb Evans). Licence conservée dans \texttt{LICENSE}.
+\end{document}

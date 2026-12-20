@@ -1,2 +1,56 @@
+from __future__ import annotations
+
+from typing import Any
+
+
 class GrammaireMixin:
     """Mixin dédié aux conversions vers/depuis les grammaires formelles."""
+
+    def to_right_linear_grammar(
+        self,
+        *,
+        epsilon_symbol: str = "ε",
+        state_prefix: str = "A_",
+    ) -> dict[str, Any]:
+        """Convertit un automate fini en grammaire régulière droite.
+
+        Retourne un dictionnaire contenant :
+        - ``start`` : symbole de départ
+        - ``non_terminals`` : ensemble des non-terminaux
+        - ``terminals`` : ensemble des symboles terminaux
+        - ``productions`` : dict ``non_terminal -> set[tuple[str, ...]]``
+        """
+        states = set(getattr(self, "states", ()))
+        input_symbols = set(getattr(self, "input_symbols", ()))
+        initial_state = getattr(self, "initial_state", None)
+        final_states = set(getattr(self, "final_states", ()))
+        transitions = getattr(self, "transitions", {})
+
+        def nt_name(state: Any) -> str:
+            return f"{state_prefix}{state}"
+
+        start = nt_name(initial_state)
+        non_terminals = {nt_name(s) for s in states}
+        productions: dict[str, set[tuple[str, ...]]] = {nt: set() for nt in non_terminals}
+
+        for state in states:
+            src_nt = nt_name(state)
+            state_trans = transitions.get(state, {})
+            if isinstance(state_trans, dict):
+                for symbol, targets in state_trans.items():
+                    if isinstance(targets, (set, frozenset, list, tuple)):
+                        target_list = list(targets)
+                    else:
+                        target_list = [targets]
+                    for target in target_list:
+                        productions[src_nt].add((str(symbol), nt_name(target)))
+
+            if state in final_states:
+                productions[src_nt].add((epsilon_symbol,))
+
+        return {
+            "start": start,
+            "non_terminals": non_terminals,
+            "terminals": {str(sym) for sym in input_symbols},
+            "productions": productions,
+        }
