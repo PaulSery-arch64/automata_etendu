@@ -115,3 +115,5 @@ from .automata_ops_ext import (
     summarize_automaton,
     union_dfa,
 )
+
+from .pda_tm_ext import describe_machine, validate_word_symbols
