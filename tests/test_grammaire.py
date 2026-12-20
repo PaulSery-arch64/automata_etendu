@@ -17,6 +17,7 @@ def test_to_right_linear_grammar_basic():
     assert grammar["terminals"] == {"0", "1"}
     assert ("ε",) in grammar["productions"]["A_q1"]
     assert ("0", "A_q0") in grammar["productions"]["A_q0"]
+    assert dfa.is_right_linear_grammar_valid()
 
 
 def test_to_right_linear_grammar_accepts_epsilon():
@@ -29,6 +30,7 @@ def test_to_right_linear_grammar_accepts_epsilon():
     )
     grammar = dfa.to_right_linear_grammar()
     assert ("ε",) in grammar["productions"]["A_q0"]
+    assert dfa.is_right_linear_grammar_valid()
 
 
 def test_to_right_linear_grammar_empty_language():
@@ -41,6 +43,7 @@ def test_to_right_linear_grammar_empty_language():
     )
     grammar = dfa.to_right_linear_grammar()
     assert grammar["productions"]["A_q0"] == {("a", "A_q0")}
+    assert dfa.is_right_linear_grammar_valid()
 
 
 def test_format_right_linear_grammar():

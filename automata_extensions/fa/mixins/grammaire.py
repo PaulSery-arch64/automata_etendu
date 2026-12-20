@@ -72,3 +72,32 @@ class GrammaireMixin:
             rhs = " | ".join(" ".join(sym for sym in prod) for prod in prods) or "∅"
             lines.append(f"  {non_terminal} -> {rhs}")
         return "\n".join(lines)
+
+    def is_right_linear_grammar_valid(
+        self,
+        *,
+        epsilon_symbol: str = "ε",
+        state_prefix: str = "A_",
+    ) -> bool:
+        """Vérifie la cohérence structurelle de la grammaire droite produite."""
+        grammar = self.to_right_linear_grammar(
+            epsilon_symbol=epsilon_symbol,
+            state_prefix=state_prefix,
+        )
+        non_terminals = set(grammar["non_terminals"])
+        terminals = set(grammar["terminals"])
+        productions = grammar["productions"]
+
+        if grammar["start"] not in non_terminals:
+            return False
+
+        for lhs, rhs_set in productions.items():
+            if lhs not in non_terminals:
+                return False
+            for prod in rhs_set:
+                if prod == (epsilon_symbol,):
+                    continue
+                if len(prod) == 2 and prod[0] in terminals and prod[1] in non_terminals:
+                    continue
+                return False
+        return True
