@@ -1,693 +1,334 @@
-"""Analyse structurelle et de langages pour les automates finis."""
+"""Analyse de graphes, propriétés et relations sur les automates finis."""
+
 from __future__ import annotations
 
-import inspect
 from collections import deque
-from typing import AbstractSet, Any, FrozenSet, List, Set
+from typing import Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
+
+from automata.fa.dfa import DFA
 
 
 class AnalyseMixin:
-    """Mixin fournissant les algorithmes d'analyse génériques sur un automate fini."""
+    """Mixin pur (sans __init__) fournissant les algorithmes d'analyse FA."""
 
-    def dfs_states(self, start_state: Any | None = None) -> List[Any]:
-        """
-        Parcourt les états atteignables en profondeur (DFS itératif) depuis `start_state`.
+    def _transition_targets(self, state: str, symbol: str) -> Set[str]:
+        transitions = getattr(self, "transitions", {})
+        if state not in transitions:
+            return set()
+        mapping = transitions[state]
+        if symbol not in mapping:
+            return set()
+        target = mapping[symbol]
+        if isinstance(target, (set, frozenset)):
+            return set(target)
+        return {target}
 
-        Parameters
-        ----------
-        start_state : Any | None
-            État de départ. Si `None`, utilise `self.initial_state`.
-
-        Returns
-        -------
-        List[Any]
-            Liste des états visités dans l'ordre du parcours DFS.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        origin = self.initial_state if start_state is None else start_state
-        visited: Set[Any] = set()
-        stack: List[Any] = [origin]
-        order: List[Any] = []
-
-        while stack:
-            state = stack.pop()
-            if state in visited:
+    def _all_successors(self, state: str) -> Set[str]:
+        result: Set[str] = set()
+        transitions = getattr(self, "transitions", {})
+        if state not in transitions:
+            return result
+        for sym, target in transitions[state].items():
+            if sym == "":
                 continue
-            visited.add(state)
-            order.append(state)
+            if isinstance(target, (set, frozenset)):
+                result.update(target)
+            else:
+                result.add(target)
+        return result
 
-            # Empile les voisins de manière déterministe pour la lisibilité
-            for symbol in sorted(self.input_symbols, key=str):
-                targets = self._step_targets(state, symbol)
-                for target in sorted(targets, key=str):
-                    if target not in visited:
-                        stack.append(target)
+    def predecessors(self, state: str) -> FrozenSet[str]:
+        """Retourne l'ensemble des prédécesseurs directs d'un état."""
+        states: Set[str] = set(getattr(self, "states", set()))
+        preds = {q for q in states if state in self._all_successors(q)}
+        return frozenset(preds)
 
+    def dfs_states(self, start: Optional[str] = None, *, recursive: bool = False) -> List[str]:
+        """Parcours DFS (itératif ou récursif) depuis start (défaut: initial_state)."""
+        root = getattr(self, "initial_state", None) if start is None else start
+        visited: Set[str] = set()
+        order: List[str] = []
+
+        if recursive:
+            def _visit(q: str) -> None:
+                if q in visited:
+                    return
+                visited.add(q)
+                order.append(q)
+                for nxt in sorted(self._all_successors(q)):
+                    _visit(nxt)
+
+            _visit(root)
+            return order
+
+        stack: List[str] = [root]
+        while stack:
+            q = stack.pop()
+            if q in visited:
+                continue
+            visited.add(q)
+            order.append(q)
+            for nxt in sorted(self._all_successors(q), reverse=True):
+                if nxt not in visited:
+                    stack.append(nxt)
         return order
 
-    def bfs_states(self, start_state: Any | None = None) -> List[Any]:
-        """
-        Parcourt les états atteignables en largeur (BFS) depuis `start_state`.
-
-        Parameters
-        ----------
-        start_state : Any | None
-            État de départ. Si `None`, utilise `self.initial_state`.
-
-        Returns
-        -------
-        List[Any]
-            Liste des états visités dans l'ordre du parcours BFS.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        origin = self.initial_state if start_state is None else start_state
-        visited: Set[Any] = {origin}
-        queue: deque[Any] = deque([origin])
-        order: List[Any] = []
-
+    def bfs_states(self, start: Optional[str] = None) -> List[str]:
+        """Parcours BFS depuis start (défaut: initial_state)."""
+        root = getattr(self, "initial_state", None) if start is None else start
+        visited: Set[str] = {root}
+        order: List[str] = []
+        queue: deque[str] = deque([root])
         while queue:
-            state = queue.popleft()
-            order.append(state)
-
-            for symbol in sorted(self.input_symbols, key=str):
-                targets = self._step_targets(state, symbol)
-                for target in sorted(targets, key=str):
-                    if target not in visited:
-                        visited.add(target)
-                        queue.append(target)
-
+            q = queue.popleft()
+            order.append(q)
+            for nxt in sorted(self._all_successors(q)):
+                if nxt not in visited:
+                    visited.add(nxt)
+                    queue.append(nxt)
         return order
 
-    def accessible_states(self) -> FrozenSet[Any]:
-        """
-        Calcule l'ensemble des états accessibles depuis l'état initial.
+    def reachable_from(self, state: str) -> FrozenSet[str]:
+        """Ensemble des états atteignables depuis un état donné."""
+        return frozenset(self.bfs_states(state))
 
-        Parameters
-        ----------
-        None
+    def accessible_states(self) -> FrozenSet[str]:
+        """États accessibles depuis l'état initial. Complexité : O(|Q| + |E|)."""
+        return frozenset(self.bfs_states(getattr(self, "initial_state", None)))
 
-        Returns
-        -------
-        FrozenSet[Any]
-            Ensemble immuable des états accessibles.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        return frozenset(self.bfs_states(self.initial_state))
-
-    def is_accessible(self, state: Any) -> bool:
-        """
-        Indique si un état donné est accessible depuis l'état initial.
-
-        Parameters
-        ----------
-        state : Any
-            État à tester.
-
-        Returns
-        -------
-        bool
-            `True` si `state` est accessible, `False` sinon.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
+    def is_accessible(self, state: str) -> bool:
         return state in self.accessible_states()
 
-    def coaccessible_states(self) -> FrozenSet[Any]:
-        """
-        Calcule l'ensemble des états coaccessibles (menant à au moins un état final).
+    def coaccessible_states(self) -> FrozenSet[str]:
+        """États coaccessibles (pouvant atteindre au moins un état final)."""
+        finals: Set[str] = set(getattr(self, "final_states", set()))
+        rev_adj: Dict[str, Set[str]] = {q: set() for q in getattr(self, "states", set())}
+        for q in rev_adj:
+            for nxt in self._all_successors(q):
+                rev_adj.setdefault(nxt, set()).add(q)
 
-        Parameters
-        ----------
-        None
-
-        Returns
-        -------
-        FrozenSet[Any]
-            Ensemble immuable des états coaccessibles.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        predecessors = self._build_reverse_graph()
-        visited: Set[Any] = set(self.final_states)
-        queue: deque[Any] = deque(self.final_states)
-
+        visited: Set[str] = set(finals)
+        queue: deque[str] = deque(finals)
         while queue:
-            current = queue.popleft()
-            for pred in predecessors.get(current, ()):
+            q = queue.popleft()
+            for pred in rev_adj.get(q, set()):
                 if pred not in visited:
                     visited.add(pred)
                     queue.append(pred)
-
         return frozenset(visited)
 
-    def is_coaccessible(self, state: Any) -> bool:
-        """
-        Indique si un état donné peut atteindre au moins un état final.
-
-        Parameters
-        ----------
-        state : Any
-            État à tester.
-
-        Returns
-        -------
-        bool
-            `True` si `state` est coaccessible, `False` sinon.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
+    def is_coaccessible(self, state: str) -> bool:
         return state in self.coaccessible_states()
 
-    def useful_states(self) -> FrozenSet[Any]:
-        """
-        Calcule l'ensemble des états utiles (à la fois accessibles et coaccessibles).
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        -------
-        FrozenSet[Any]
-            Intersection des états accessibles et coaccessibles.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
+    def useful_states(self) -> FrozenSet[str]:
         return self.accessible_states() & self.coaccessible_states()
 
     def is_trim(self) -> bool:
-        """
-        Teste si l'automate est émondé (tous ses états sont utiles).
+        return set(getattr(self, "states", set())) == set(self.useful_states())
 
-        Parameters
-        ----------
-        None
+    def strongly_connected_components(self) -> List[FrozenSet[str]]:
+        """Composantes fortement connexes (algorithme de Tarjan)."""
+        index_counter = 0
+        indices: Dict[str, int] = {}
+        lowlink: Dict[str, int] = {}
+        stack: List[str] = []
+        on_stack: Set[str] = set()
+        sccs: List[FrozenSet[str]] = []
 
-        Returns
-        -------
-        bool
-            `True` si tous les états de l'automate sont utiles, `False` sinon.
+        def strongconnect(node: str) -> None:
+            nonlocal index_counter
+            indices[node] = index_counter
+            lowlink[node] = index_counter
+            index_counter += 1
+            stack.append(node)
+            on_stack.add(node)
 
-        Complexity
-        ----------
-        O(|Q| + |E|)
+            for succ in sorted(self._all_successors(node)):
+                if succ not in indices:
+                    strongconnect(succ)
+                    lowlink[node] = min(lowlink[node], lowlink[succ])
+                elif succ in on_stack:
+                    lowlink[node] = min(lowlink[node], indices[succ])
 
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        return set(self.states) == set(self.useful_states())
+            if lowlink[node] == indices[node]:
+                comp: Set[str] = set()
+                while True:
+                    w = stack.pop()
+                    on_stack.remove(w)
+                    comp.add(w)
+                    if w == node:
+                        break
+                sccs.append(frozenset(comp))
 
-    def trim(self):
-        """
-        Retourne un nouvel automate émondé restreint aux états utiles.
+        for q in sorted(getattr(self, "states", set())):
+            if q not in indices:
+                strongconnect(q)
+        return sccs
 
-        Ne modifie jamais `self`.
+    def has_cycle(self, start: Optional[str] = None) -> bool:
+        """Détecte un cycle dans le sous-graphe accessible depuis start."""
+        root = getattr(self, "initial_state", None) if start is None else start
+        state_color: Dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=done
 
-        Parameters
-        ----------
-        None
+        def dfs(q: str) -> bool:
+            state_color[q] = 1
+            for nxt in sorted(self._all_successors(q)):
+                color = state_color.get(nxt, 0)
+                if color == 1:
+                    return True
+                if color == 0 and dfs(nxt):
+                    return True
+            state_color[q] = 2
+            return False
 
-        Returns
-        -------
-        ExtendedFA
-            Nouvel automate contenant uniquement les états utiles.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        kept: FrozenSet[Any] = self.useful_states()
-        if not kept or self.initial_state not in kept:
-            # Cas limite : aucun chemin de l'état initial vers un état final
-            kept = frozenset({self.initial_state})
-
-        filtered_transitions = self._filter_transitions(kept)
-        filtered_finals = frozenset(q for q in self.final_states if q in kept)
-
-        kwargs = {
-            "states": kept,
-            "input_symbols": set(self.input_symbols),
-            "transitions": filtered_transitions,
-            "initial_state": self.initial_state,
-            "final_states": filtered_finals,
-        }
-        if "allow_partial" in inspect.signature(type(self).__init__).parameters:
-            kwargs["allow_partial"] = True
-
-        return type(self)(**kwargs)
+        return dfs(root)
 
     def is_empty(self) -> bool:
-        """
-        Décide si le langage reconnu par l'automate est vide.
+        finals = set(getattr(self, "final_states", set()))
+        return len(self.accessible_states() & finals) == 0
 
-        Parameters
-        ----------
-        None
+    def is_finite(self) -> bool:
+        """Décide si le langage reconnu est fini (absence de cycle utile)."""
+        useful = self.useful_states()
+        if not useful:
+            return True
+        for q in useful:
+            if q in self._all_successors(q):
+                return False
+        sccs = self.strongly_connected_components()
+        for comp in sccs:
+            useful_comp = comp & useful
+            if len(useful_comp) > 1:
+                return False
+        return True
 
-        Returns
-        -------
-        bool
-            `True` si aucun état final n'est accessible, `False` sinon.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        return len(self.accessible_states() & set(self.final_states)) == 0
-
-    def _step_targets(self, state: Any, symbol: Any) -> Set[Any]:
-        """Retourne l'ensemble des états cibles directs depuis `state` pour `symbol`."""
-        state_trans = self.transitions.get(state, {})
-        if symbol not in state_trans:
-            return set()
-        raw_target = state_trans[symbol]
-        if isinstance(raw_target, (set, frozenset)):
-            return set(raw_target)
-        return {raw_target}
-
-    def _build_reverse_graph(self) -> dict[Any, Set[Any]]:
-        """Construit le graphe inverse des prédécesseurs directs pour chaque état."""
-        reverse: dict[Any, Set[Any]] = {state: set() for state in self.states}
-        for src in self.states:
-            for symbol in self.input_symbols:
-                for dst in self._step_targets(src, symbol):
-                    reverse.setdefault(dst, set()).add(src)
-        return reverse
-
-    def _filter_transitions(self, allowed_states: AbstractSet[Any]) -> dict[Any, Any]:
-        """Filtre la table de transitions en conservant uniquement les états autorisés."""
-        new_transitions: dict[Any, Any] = {}
-        for src in allowed_states:
-            state_trans = self.transitions.get(src, {})
-            new_state_trans: dict[Any, Any] = {}
-            for symbol, target in state_trans.items():
-                if isinstance(target, (set, frozenset)):
-                    kept_targets = {q for q in target if q in allowed_states}
-                    new_state_trans[symbol] = kept_targets
-                elif target in allowed_states:
-                    new_state_trans[symbol] = target
-            new_transitions[src] = new_state_trans
-        return new_transitions
-    
     def is_complete(self) -> bool:
-        """
-        Vérifie si chaque état possède au moins une transition pour chaque symbole.
-
-        Returns
-        -------
-        bool
-            `True` si l'automate est complet, `False` sinon.
-
-        Complexity
-        ----------
-        O(|Q| * |Σ|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        for state in self.states:
-            for symbol in self.input_symbols:
-                if len(self._step_targets(state, symbol)) == 0:
+        symbols = set(getattr(self, "input_symbols", set()))
+        transitions = getattr(self, "transitions", {})
+        for q in getattr(self, "states", set()):
+            mapping = transitions.get(q, {})
+            for sym in symbols:
+                targets = mapping.get(sym)
+                if targets is None:
+                    return False
+                if isinstance(targets, (set, frozenset)) and len(targets) == 0:
                     return False
         return True
 
-    def complete(self, sink_state: Any = "__sink__"):
-        """
-        Retourne un nouvel automate complet en ajoutant un état puits si nécessaire.
+    def is_deterministic(self) -> bool:
+        transitions = getattr(self, "transitions", {})
+        symbols = set(getattr(self, "input_symbols", set()))
+        for q in getattr(self, "states", set()):
+            mapping = transitions.get(q, {})
+            if "" in mapping and mapping[""]:
+                return False
+            for sym in symbols:
+                targets = mapping.get(sym)
+                if isinstance(targets, (set, frozenset)) and len(targets) > 1:
+                    return False
+        return True
 
-        Complexity
-        ----------
-        O(|Q| * |Σ|)
+    def is_prefix_closed(self) -> bool:
+        """Vérifie si tous les états utiles sont accepteurs."""
+        finals = set(getattr(self, "final_states", set()))
+        return self.useful_states().issubset(finals)
 
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        if self.is_complete():
-            return type(self)(
-                states=set(self.states),
-                input_symbols=set(self.input_symbols),
-                transitions=self._filter_transitions(self.states),
-                initial_state=self.initial_state,
-                final_states=set(self.final_states),
-            )
+    def _as_dfa(self) -> DFA:
+        if isinstance(self, DFA):
+            return self
+        if hasattr(self, "determinize"):
+            return self.determinize()
+        raise TypeError("Conversion en DFA non disponible pour cet automate.")
 
-        sink = sink_state
-        while sink in self.states:
-            sink = f"{sink}_"
+    def is_universal(self) -> bool:
+        dfa = self._as_dfa().complete()
+        comp = dfa.complement()
+        return comp.is_empty()
 
-        sample_sym = next(iter(self.input_symbols), None)
-        sample_target = self.transitions.get(self.initial_state, {}).get(sample_sym)
-        is_nfa_like = isinstance(sample_target, (set, frozenset))
-
-        new_states = set(self.states) | {sink}
-        new_transitions = self._filter_transitions(self.states)
-
-        for state in self.states:
-            new_transitions.setdefault(state, {})
-            for symbol in self.input_symbols:
-                if len(self._step_targets(state, symbol)) == 0:
-                    new_transitions[state][symbol] = {sink} if is_nfa_like else sink
-
-        new_transitions[sink] = {
-            symbol: ({sink} if is_nfa_like else sink)
-            for symbol in self.input_symbols
-        }
-
-        kwargs = {
-            "states": new_states,
-            "input_symbols": set(self.input_symbols),
-            "transitions": new_transitions,
-            "initial_state": self.initial_state,
-            "final_states": set(self.final_states),
-        }
-        if "allow_partial" in inspect.signature(type(self).__init__).parameters:
-            kwargs["allow_partial"] = False
-
-        return type(self)(**kwargs)
-
-    def complement(self):
-        """
-        Retourne le complément de l'automate (complétion préalable puis inversion des finaux).
-
-        Complexity
-        ----------
-        O(|Q| * |Σ|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        completed = self.complete()
-        new_finals = set(completed.states) - set(completed.final_states)
-        kwargs = {
-            "states": set(completed.states),
-            "input_symbols": set(completed.input_symbols),
-            "transitions": completed._filter_transitions(completed.states),
-            "initial_state": completed.initial_state,
-            "final_states": new_finals,
-        }
-        if "allow_partial" in inspect.signature(type(self).__init__).parameters:
-            kwargs["allow_partial"] = False
-        return type(self)(**kwargs)
-
-    def strongly_connected_components(self) -> List[FrozenSet[Any]]:
-        """
-        Calcule les composantes fortement connexes (algorithme de Tarjan).
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Tarjan (1972), Depth-first search and linear graph algorithms.
-        """
-        index = 0
-        indices: dict[Any, int] = {}
-        lowlink: dict[Any, int] = {}
-        stack: List[Any] = []
-        on_stack: Set[Any] = set()
-        sccs: List[FrozenSet[Any]] = []
-
-        def strongconnect(state: Any) -> None:
-            nonlocal index
-            indices[state] = index
-            lowlink[state] = index
-            index += 1
-            stack.append(state)
-            on_stack.add(state)
-
-            for symbol in sorted(self.input_symbols, key=str):
-                for target in sorted(self._step_targets(state, symbol), key=str):
-                    if target not in indices:
-                        strongconnect(target)
-                        lowlink[state] = min(lowlink[state], lowlink[target])
-                    elif target in on_stack:
-                        lowlink[state] = min(lowlink[state], indices[target])
-
-            if lowlink[state] == indices[state]:
-                component: Set[Any] = set()
-                while True:
-                    node = stack.pop()
-                    on_stack.remove(node)
-                    component.add(node)
-                    if node == state:
-                        break
-                sccs.append(frozenset(component))
-
-        for q in sorted(self.states, key=str):
-            if q not in indices:
-                strongconnect(q)
-
-        return sccs
-
-    def has_cycle(self, start_state: Any | None = None) -> bool:
-        """
-        Détecte l'existence d'un cycle dans le sous-graphe accessible depuis `start_state`.
-
-        Complexity
-        ----------
-        O(|Q| + |E|)
-
-        References
-        ----------
-        Cormen et al., Introduction to Algorithms.
-        """
-        origin = self.initial_state if start_state is None else start_state
-        reachable = set(self.dfs_states(origin))
-        white, gray, black = 0, 1, 2
-        color = {q: white for q in reachable}
-
-        def dfs(u: Any) -> bool:
-            color[u] = gray
-            for symbol in sorted(self.input_symbols, key=str):
-                for v in sorted(self._step_targets(u, symbol), key=str):
-                    if v not in color:
-                        continue
-                    if color[v] == gray:
-                        return True
-                    if color[v] == white and dfs(v):
-                        return True
-            color[u] = black
-            return False
-
-        return dfs(origin) if origin in color else False
-
-    def product(self, other, mode: str = "intersection"):
-        """
-        Produit cartésien paresseux de deux automates finis (DFA étendus).
-
-        Parameters
-        ----------
-        other : ExtendedDFA
-            Second automate à comparer/combiner.
-        mode : str
-            "intersection", "union" ou "difference".
-
-        Returns
-        -------
-        ExtendedDFA
-            Nouvel automate produit accessible depuis `(self.initial_state, other.initial_state)`.
-
-        Complexity
-        ----------
-        O(|Q1| * |Q2| * |Σ|)
-
-        References
-        ----------
-        Hopcroft, Motwani & Ullman, Introduction to Automata Theory.
-        """
-        from automata_extensions.fa.dfa import ExtendedDFA
-
-        if set(self.input_symbols) != set(other.input_symbols):
-            raise ValueError("Les deux automates doivent avoir le même alphabet input_symbols.")
-
-        left = self.complete() if not self.is_complete() else self
-        right = other.complete() if not other.is_complete() else other
-
-        start = (left.initial_state, right.initial_state)
-        visited: Set[tuple[Any, Any]] = {start}
-        queue: deque[tuple[Any, Any]] = deque([start])
-        transitions: dict[tuple[Any, Any], dict[Any, tuple[Any, Any]]] = {}
-
-        while queue:
-            q1, q2 = queue.popleft()
-            transitions[(q1, q2)] = {}
-            for sym in sorted(left.input_symbols, key=str):
-                t1 = next(iter(left._step_targets(q1, sym)))
-                t2 = next(iter(right._step_targets(q2, sym)))
-                pair = (t1, t2)
-                transitions[(q1, q2)][sym] = pair
-                if pair not in visited:
-                    visited.add(pair)
-                    queue.append(pair)
-
-        finals: Set[tuple[Any, Any]] = set()
-        for q1, q2 in visited:
-            f1 = q1 in left.final_states
-            f2 = q2 in right.final_states
-            if mode == "intersection" and (f1 and f2):
-                finals.add((q1, q2))
-            elif mode == "union" and (f1 or f2):
-                finals.add((q1, q2))
-            elif mode == "difference" and (f1 and not f2):
-                finals.add((q1, q2))
-
-        if mode not in {"intersection", "union", "difference"}:
-            raise ValueError(f"Mode inconnu : {mode}")
-
-        return ExtendedDFA(
-            states=visited,
-            input_symbols=set(left.input_symbols),
-            transitions=transitions,
-            initial_state=start,
-            final_states=finals,
-        )
-
-    def intersection(self, other):
-        """Retourne l'automate reconnaissant L(self) ∩ L(other)."""
-        return self.product(other, mode="intersection")
-
-    def language_subset(self, other) -> bool:
-        """
-        Teste si L(self) ⊆ L(other), i.e. L(self) ∩ ¬L(other) = ∅.
-
-        Complexity
-        ----------
-        O(|Q1| * |Q2| * |Σ|)
-        """
-        if set(self.input_symbols) != set(other.input_symbols):
-            raise ValueError("Les deux automates doivent avoir le même alphabet input_symbols.")
-        other_comp = other.complement()
-        inter = self.product(other_comp, mode="intersection")
+    def language_subset(self, other: "AnalyseMixin") -> bool:
+        """Teste L(self) ⊆ L(other) via L(self) ∩ compl(L(other)) = ∅."""
+        dfa_self = self._as_dfa().complete()
+        dfa_other = other._as_dfa().complete()
+        inter = dfa_self.intersection(dfa_other.complement())
         return inter.is_empty()
 
-    def is_equivalent(self, other) -> bool:
-        """
-        Teste l'équivalence de langages : L(self) == L(other).
-
-        Complexity
-        ----------
-        O(|Q1| * |Q2| * |Σ|)
-        """
+    def language_equals(self, other: "AnalyseMixin") -> bool:
         return self.language_subset(other) and other.language_subset(self)
 
-    def minimize_hopcroft(self):
-        """
-        Minimise un DFA étendu par partitionnement de Moore/Hopcroft (version pédagogique).
+    def is_equivalent(self, other: "AnalyseMixin") -> bool:
+        return self.language_equals(other)
 
-        Returns
-        -------
-        ExtendedDFA
-            DFA minimal équivalent (états renommés en chaînes `P0`, `P1`, ...).
+    def language_disjoint(self, other: "AnalyseMixin") -> bool:
+        dfa_self = self._as_dfa().complete()
+        dfa_other = other._as_dfa().complete()
+        return dfa_self.intersection(dfa_other).is_empty()
 
-        Complexity
-        ----------
-        O(|Σ| * |Q|^2) pour la boucle de raffinement pédagogique.
-        """
-        from automata_extensions.fa.dfa import ExtendedDFA
+    def counterexample(self, other: "AnalyseMixin") -> Optional[str]:
+        """Retourne un mot dans (L1 Δ L2) si les langages diffèrent, sinon None."""
+        dfa1 = self._as_dfa().complete()
+        dfa2 = other._as_dfa().complete()
+        symbols = sorted(set(dfa1.input_symbols) | set(dfa2.input_symbols))
 
-        dfa = self.complete() if not self.is_complete() else self
-        reach = set(dfa.accessible_states())
-        finals = reach & set(dfa.final_states)
-        non_finals = reach - finals
+        start = (dfa1.initial_state, dfa2.initial_state)
+        queue: deque[Tuple[Tuple[str, str], str]] = deque([(start, "")])
+        visited = {start}
 
-        partitions: List[Set[Any]] = [p for p in (finals, non_finals) if p]
+        def accepts_pair(pair: Tuple[str, str]) -> bool:
+            a = pair[0] in dfa1.final_states
+            b = pair[1] in dfa2.final_states
+            return a != b
 
-        def block_of(state: Any) -> int:
-            for idx, block in enumerate(partitions):
-                if state in block:
-                    return idx
-            raise KeyError(state)
+        if accepts_pair(start):
+            return ""
 
-        changed = True
-        while changed:
-            changed = False
-            new_partitions: List[Set[Any]] = []
-            for block in partitions:
-                signatures: dict[tuple[int, ...], Set[Any]] = {}
-                for q in sorted(block, key=str):
-                    sig = tuple(
-                        block_of(next(iter(dfa._step_targets(q, sym))))
-                        for sym in sorted(dfa.input_symbols, key=str)
-                    )
-                    signatures.setdefault(sig, set()).add(q)
-                if len(signatures) > 1:
-                    changed = True
-                new_partitions.extend(signatures.values())
-            partitions = new_partitions
+        while queue:
+            (q1, q2), word = queue.popleft()
+            for sym in symbols:
+                n1 = dfa1.transitions.get(q1, {}).get(sym)
+                n2 = dfa2.transitions.get(q2, {}).get(sym)
+                if n1 is None or n2 is None:
+                    continue
+                nxt_word = word + sym
+                pair = (n1, n2)
+                if accepts_pair(pair):
+                    return nxt_word
+                if pair not in visited:
+                    visited.add(pair)
+                    queue.append((pair, nxt_word))
+        return None
 
-        names = {f"P{i}": block for i, block in enumerate(partitions)}
-        state_to_name = {q: name for name, block in names.items() for q in block}
+    def is_isomorphic(self, other: "AnalyseMixin") -> bool:
+        """Teste l'isomorphisme de graphes/DFA modulo renommage des états."""
+        dfa1 = self._as_dfa()
+        dfa2 = other._as_dfa()
+        if set(dfa1.input_symbols) != set(dfa2.input_symbols):
+            return False
+        if len(dfa1.states) != len(dfa2.states) or len(dfa1.final_states) != len(dfa2.final_states):
+            return False
 
-        new_transitions: dict[str, dict[Any, str]] = {}
-        for name, block in names.items():
-            rep = next(iter(block))
-            new_transitions[name] = {
-                sym: state_to_name[next(iter(dfa._step_targets(rep, sym)))]
-                for sym in dfa.input_symbols
-            }
+        mapping: Dict[str, str] = {dfa1.initial_state: dfa2.initial_state}
+        used: Set[str] = {dfa2.initial_state}
+        queue: deque[str] = deque([dfa1.initial_state])
 
-        return ExtendedDFA(
-            states=set(names.keys()),
-            input_symbols=set(dfa.input_symbols),
-            transitions=new_transitions,
-            initial_state=state_to_name[dfa.initial_state],
-            final_states={name for name, block in names.items() if block & finals},
-        )
+        while queue:
+            q1 = queue.popleft()
+            q2 = mapping[q1]
+            if (q1 in dfa1.final_states) != (q2 in dfa2.final_states):
+                return False
+            for sym in dfa1.input_symbols:
+                t1 = dfa1.transitions.get(q1, {}).get(sym)
+                t2 = dfa2.transitions.get(q2, {}).get(sym)
+                if (t1 is None) != (t2 is None):
+                    return False
+                if t1 is None or t2 is None:
+                    continue
+                if t1 in mapping:
+                    if mapping[t1] != t2:
+                        return False
+                else:
+                    if t2 in used:
+                        return False
+                    mapping[t1] = t2
+                    used.add(t2)
+                    queue.append(t1)
+        return len(mapping) == len(dfa1.states)

@@ -1,21 +1,24 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "automata-extensions"
-version = "0.1.0"
-description = "Extensions pédagogiques par mixins pour automata-lib"
+name = "automata-etendu"
+version = "0.2.0"
+description = "Extension pédagogique et non intrusive de automata-lib==9.2.0 via mixins"
 readme = "README.md"
 requires-python = ">=3.10"
+license = {text = "MIT"}
 dependencies = [
     "automata-lib==9.2.0",
+    "graphviz>=0.20",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
+    "pytest>=8.0",
 ]
 
 [tool.setuptools.packages.find]
+where = ["."]
 include = ["automata_extensions*"]

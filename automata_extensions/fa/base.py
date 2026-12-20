@@ -1,8 +1,11 @@
+"""Classe commune ExtendedFA combinant les mixins FA."""
+
 from automata.fa.fa import FA
-from .mixins.analyse import AnalyseMixin
-from .mixins.conversions import ConversionsMixin
-from .mixins.grammaire import GrammaireMixin
-from .mixins.visualisation import VisualisationMixin
+
+from automata_extensions.fa.mixins.analyse import AnalyseMixin
+from automata_extensions.fa.mixins.conversions import ConversionsMixin
+from automata_extensions.fa.mixins.grammaire import GrammaireMixin
+from automata_extensions.fa.mixins.visualisation import VisualisationMixin
 
 
 class ExtendedFA(
@@ -12,4 +15,4 @@ class ExtendedFA(
     VisualisationMixin,
     FA,
 ):
-    """Classe de base étendue pour les automates finis."""
+    """Base étendue pour automates finis."""

@@ -1,11 +1,6 @@
-from .base import ExtendedFA
-from .dfa import ExtendedDFA
-from .gnfa import ExtendedGNFA
-from .nfa import ExtendedNFA
+from automata_extensions.fa.base import ExtendedFA
+from automata_extensions.fa.dfa import ExtendedDFA
+from automata_extensions.fa.nfa import ExtendedNFA
+from automata_extensions.fa.gnfa import ExtendedGNFA
 
-__all__ = [
-    "ExtendedFA",
-    "ExtendedDFA",
-    "ExtendedNFA",
-    "ExtendedGNFA",
-]
+__all__ = ["ExtendedFA", "ExtendedDFA", "ExtendedNFA", "ExtendedGNFA"]

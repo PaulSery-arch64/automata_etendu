@@ -1,6 +1,9 @@
+"""ExtendedNFA : NFA de automata-lib enrichi par mixins."""
+
 from automata.fa.nfa import NFA
-from .base import ExtendedFA
+
+from automata_extensions.fa.base import ExtendedFA
 
 
 class ExtendedNFA(ExtendedFA, NFA):
-    """NFA étendu avec les algorithmes de automata_extensions."""
+    """Automate fini non déterministe étendu et immuable."""

@@ -1,76 +1,61 @@
+"""Conversion d'automates finis en grammaires linéaires droites."""
+
 from __future__ import annotations
 
-from typing import Any
+from typing import Dict, Set, Tuple
 
 
 class GrammaireMixin:
-    """Mixin dédié aux conversions vers/depuis les grammaires formelles."""
+    """Mixin pur (sans __init__) pour la conversion automate -> grammaire."""
 
     def to_right_linear_grammar(
         self,
         *,
         epsilon_symbol: str = "ε",
         state_prefix: str = "A_",
-    ) -> dict[str, Any]:
-        """Convertit un automate fini en grammaire régulière droite.
-
-        Retourne un dictionnaire contenant :
-        - ``start`` : symbole de départ
-        - ``non_terminals`` : ensemble des non-terminaux
-        - ``terminals`` : ensemble des symboles terminaux
-        - ``productions`` : dict ``non_terminal -> set[tuple[str, ...]]``
-        """
-        states = set(getattr(self, "states", ()))
-        input_symbols = set(getattr(self, "input_symbols", ()))
-        initial_state = getattr(self, "initial_state", None)
-        final_states = set(getattr(self, "final_states", ()))
+    ) -> dict:
+        states = set(getattr(self, "states"))
+        terminals = set(getattr(self, "input_symbols"))
+        initial = getattr(self, "initial_state")
+        finals = set(getattr(self, "final_states"))
         transitions = getattr(self, "transitions", {})
 
-        def nt_name(state: Any) -> str:
-            return f"{state_prefix}{state}"
+        non_terminals = {f"{state_prefix}{q}" for q in states}
+        productions: Dict[str, Set[Tuple[str, ...]]] = {nt: set() for nt in non_terminals}
 
-        start = nt_name(initial_state)
-        non_terminals = {nt_name(s) for s in states}
-        productions: dict[str, set[tuple[str, ...]]] = {nt: set() for nt in non_terminals}
-
-        for state in states:
-            src_nt = nt_name(state)
-            state_trans = transitions.get(state, {})
-            if isinstance(state_trans, dict):
-                for symbol, targets in state_trans.items():
-                    if isinstance(targets, (set, frozenset, list, tuple)):
-                        target_list = list(targets)
-                    else:
-                        target_list = [targets]
-                    for target in target_list:
-                        productions[src_nt].add((str(symbol), nt_name(target)))
-
-            if state in final_states:
-                productions[src_nt].add((epsilon_symbol,))
+        for q in states:
+            lhs = f"{state_prefix}{q}"
+            if q in finals:
+                productions[lhs].add((epsilon_symbol,))
+            for sym, tgts in transitions.get(q, {}).items():
+                if sym == "":
+                    continue
+                tgt_set = set(tgts) if isinstance(tgts, (set, frozenset)) else {tgts}
+                for tgt in tgt_set:
+                    productions[lhs].add((sym, f"{state_prefix}{tgt}"))
 
         return {
-            "start": start,
+            "start": f"{state_prefix}{initial}",
             "non_terminals": non_terminals,
-            "terminals": {str(sym) for sym in input_symbols},
+            "terminals": terminals,
             "productions": productions,
         }
-    
+
     def format_right_linear_grammar(
         self,
         *,
         epsilon_symbol: str = "ε",
         state_prefix: str = "A_",
     ) -> str:
-        """Retourne une représentation texte lisible de la grammaire linéaire droite."""
         grammar = self.to_right_linear_grammar(
             epsilon_symbol=epsilon_symbol,
             state_prefix=state_prefix,
         )
         lines = [f"Axiome : {grammar['start']}"]
-        for non_terminal in sorted(grammar["productions"]):
-            prods = sorted(grammar["productions"][non_terminal])
-            rhs = " | ".join(" ".join(sym for sym in prod) for prod in prods) or "∅"
-            lines.append(f"  {non_terminal} -> {rhs}")
+        for nt in sorted(grammar["productions"]):
+            prods = sorted(grammar["productions"][nt])
+            rhs = " | ".join(" ".join(p) for p in prods) or "∅"
+            lines.append(f"  {nt} -> {rhs}")
         return "\n".join(lines)
 
     def is_right_linear_grammar_valid(
@@ -79,25 +64,22 @@ class GrammaireMixin:
         epsilon_symbol: str = "ε",
         state_prefix: str = "A_",
     ) -> bool:
-        """Vérifie la cohérence structurelle de la grammaire droite produite."""
         grammar = self.to_right_linear_grammar(
             epsilon_symbol=epsilon_symbol,
             state_prefix=state_prefix,
         )
-        non_terminals = set(grammar["non_terminals"])
-        terminals = set(grammar["terminals"])
-        productions = grammar["productions"]
-
-        if grammar["start"] not in non_terminals:
+        nts = set(grammar["non_terminals"])
+        terms = set(grammar["terminals"])
+        prods = grammar["productions"]
+        if grammar["start"] not in nts:
             return False
-
-        for lhs, rhs_set in productions.items():
-            if lhs not in non_terminals:
+        for lhs, rhs_set in prods.items():
+            if lhs not in nts:
                 return False
             for prod in rhs_set:
                 if prod == (epsilon_symbol,):
                     continue
-                if len(prod) == 2 and prod[0] in terminals and prod[1] in non_terminals:
+                if len(prod) == 2 and prod[0] in terms and prod[1] in nts:
                     continue
                 return False
         return True
