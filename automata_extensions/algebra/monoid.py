@@ -1,119 +1,120 @@
-"""Monoïdes de transition, monoïdes syntaxiques, Myhill-Nerode et morphismes."""
+"""Monoïdes syntaxiques, partition de Myhill-Nerode, morphismes et apériodicité."""
 
 from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Dict, FrozenSet, List, Set, Tuple
+from typing import Callable, Dict, FrozenSet, List, Set, Tuple
 
 from automata.fa.dfa import DFA
 
 
 def myhill_nerode_partition(dfa: DFA) -> List[FrozenSet[str]]:
-    """Partition stable des états accessibles selon l'équivalence de Myhill-Nerode."""
+    """Partition des états accessibles selon l'équivalence de Myhill-Nerode."""
     minimized = dfa.minimize_hopcroft() if hasattr(dfa, "minimize_hopcroft") else dfa
     classes: Dict[str, Set[str]] = {q: set() for q in minimized.states}
-    for q in dfa.states:
-        cur = dfa.initial_state
-        visited = {cur: ""}
-        queue = deque([cur])
-        while queue:
-            u = queue.popleft()
-            for sym in sorted(dfa.input_symbols):
-                v = dfa.transitions[u][sym]
-                if v not in visited:
-                    visited[v] = visited[u] + sym
-                    queue.append(v)
-        word = visited.get(q, "")
+
+    shortest_words: Dict[str, str] = {dfa.initial_state: ""}
+    queue = deque([dfa.initial_state])
+    while queue:
+        u = queue.popleft()
+        for sym in sorted(dfa.input_symbols):
+            v = dfa.transitions[u][sym]
+            if v not in shortest_words:
+                shortest_words[v] = shortest_words[u] + sym
+                queue.append(v)
+
+    for q in sorted(shortest_words):
+        word = shortest_words[q]
         rep = minimized.initial_state
         for sym in word:
             rep = minimized.transitions[rep][sym]
         classes.setdefault(rep, set()).add(q)
-    return [frozenset(s) for s in classes.values() if s]
+
+    return [frozenset(c) for c in classes.values() if c]
 
 
 @dataclass(frozen=True)
-class TransitionMonoid:
-    states: FrozenSet[str]
-    alphabet: FrozenSet[str]
-    elements: FrozenSet[Tuple[Tuple[str, str], ...]]
+class SyntacticMonoid:
+    """Monoïde syntaxique d'un DFA (transformations sur l'ensemble d'états)."""
 
-    @classmethod
-    def from_dfa(cls, dfa: DFA) -> "TransitionMonoid":
-        states = sorted(dfa.states)
-        identity = tuple((q, q) for q in states)
-        elements: Set[Tuple[Tuple[str, str], ...]] = {identity}
-        queue: deque[Tuple[Tuple[str, str], ...]] = deque([identity])
-
-        def apply(fn: Tuple[Tuple[str, str], ...], sym: str) -> Tuple[Tuple[str, str], ...]:
-            mapping = dict(fn)
-            return tuple((q, dfa.transitions[mapping[q]][sym]) for q in states)
-
-        while queue:
-            cur = queue.popleft()
-            for sym in sorted(dfa.input_symbols):
-                nxt = apply(cur, sym)
-                if nxt not in elements:
-                    elements.add(nxt)
-                    queue.append(nxt)
-
-        return cls(
-            states=frozenset(states),
-            alphabet=frozenset(dfa.input_symbols),
-            elements=frozenset(elements),
-        )
-
-    def compose(
-        self,
-        first: Tuple[Tuple[str, str], ...],
-        second: Tuple[Tuple[str, str], ...],
-    ) -> Tuple[Tuple[str, str], ...]:
-        map_second = dict(second)
-        return tuple((q, map_second[tgt]) for q, tgt in first)
-
-    def is_aperiodic(self, max_power: int = 16) -> bool:
-        for el in self.elements:
-            cur = el
-            found = False
-            for n in range(1, max_power + 1):
-                nxt = self.compose(cur, el)
-                if nxt == cur:
-                    found = True
-                    break
-                cur = nxt
-            if not found:
-                return False
-        return True
-
-
-@dataclass(frozen=True)
-class SyntacticMonoid(TransitionMonoid):
-    """Monoïde syntaxique calculé sur le DFA minimal."""
+    dfa: DFA
+    elements: Tuple[Tuple[Tuple[str, str], ...], ...]
+    identity: Tuple[Tuple[str, str], ...]
+    table: Dict[Tuple[Tuple[str, str], ...], Dict[Tuple[str, str], Tuple[str, str]]]
 
     @classmethod
     def from_dfa(cls, dfa: DFA) -> "SyntacticMonoid":
-        min_dfa = dfa.minimize_hopcroft() if hasattr(dfa, "minimize_hopcroft") else dfa
-        base = TransitionMonoid.from_dfa(min_dfa)
-        return cls(
-            states=base.states,
-            alphabet=base.alphabet,
-            elements=base.elements,
-        )
+        states = sorted(dfa.states, key=str)
+        symbols = sorted(dfa.input_symbols, key=str)
+        identity = tuple((q, q) for q in states)
+
+        def compose(
+            f: Tuple[Tuple[str, str], ...], g: Tuple[Tuple[str, str], ...]
+        ) -> Tuple[Tuple[str, str], ...]:
+            map_g = dict(g)
+            return tuple((q, map_g[target]) for q, target in f)
+
+        seen: Set[Tuple[Tuple[str, str], ...]] = {identity}
+        queue = deque([identity])
+        gens = [tuple((q, dfa.transitions[q][s]) for q in states) for s in symbols]
+
+        while queue:
+            cur = queue.popleft()
+            for g in gens:
+                nxt = compose(cur, g)
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append(nxt)
+
+        ordered = sorted(seen)
+        table: Dict[Tuple[Tuple[str, str], ...], Dict[Tuple[str, str], Tuple[str, str]]] = {}
+        for a in ordered:
+            table[a] = {}
+            for b in ordered:
+                table[a][b] = compose(a, b)
+
+        return cls(dfa=dfa, elements=tuple(ordered), identity=identity, table=table)
+
+    @property
+    def order(self) -> int:
+        return len(self.elements)
+
+    def is_aperiodic(self, max_power: int = 32) -> bool:
+        """Critère de Schützenberger / apériodicité (langage star-free)."""
+        for elem in self.elements:
+            cur = elem
+            seen: List[Tuple[Tuple[str, str], ...]] = [cur]
+            for _ in range(max_power):
+                cur = self.table[cur][elem]
+                if cur in seen:
+                    cycle_len = len(seen) - seen.index(cur)
+                    if cycle_len > 1:
+                        return False
+                    break
+                seen.append(cur)
+        return True
+
+    def cayley_dict(self) -> Dict[int, Dict[int, int]]:
+        idx = {e: i for i, e in enumerate(self.elements)}
+        return {
+            idx[a]: {idx[b]: idx[self.table[a][b]] for b in self.elements}
+            for a in self.elements
+        }
 
 
-def is_morphism(dfa_src: DFA, dfa_dst: DFA, state_map: Dict[str, str]) -> bool:
-    """Vérifie si state_map préserve transitions, état initial et acceptation."""
-    if state_map.get(dfa_src.initial_state) != dfa_dst.initial_state:
-        return False
-    for q in dfa_src.states:
-        if q not in state_map:
-            return False
-        mapped_q = state_map[q]
-        if (q in dfa_src.final_states) != (mapped_q in dfa_dst.final_states):
-            return False
-        for sym in dfa_src.input_symbols:
-            t_src = dfa_src.transitions[q][sym]
-            t_dst = dfa_dst.transitions[mapped_q][sym]
-            if state_map.get(t_src) != t_dst:
+def is_morphism(
+    op_a: Callable[[str, str], str],
+    op_b: Callable[[str, str], str],
+    domain: Iterable[str],
+    mapping: Callable[[str], str],
+) -> bool:
+    """Vérifie φ(x · y) = φ(x) ∗ φ(y) sur un domaine fini."""
+    items = list(domain)
+    for x in items:
+        for y in items:
+            if mapping(op_a(x, y)) != op_b(mapping(x), mapping(y)):
                 return False
     return True
+
+TransitionMonoid = SyntacticMonoid

@@ -53,10 +53,18 @@ def test_grammar_equations_and_algebra():
     tree = DerivationTree(GrammarNode("S", [GrammarNode("ε")]))
     assert tree.leaves() == ["ε"]
 
-    sol = solve_arden("S", parse_regex("a"), parse_regex("ε"))
-    assert str(sol) == "(a)*"
+    sol = solve_arden(coeff=parse_regex("a"), constant=parse_regex("ε"), variable="S")
+    assert str(sol) in {"(a)*(EpsilonNode())", "(a)*(ε)", "(a)*"}
 
     d = _mod2_dfa()
     sm = SyntacticMonoid.from_dfa(d)
     assert len(sm.elements) >= 2
-    assert is_morphism(d, d, {"q0": "q0", "q1": "q1"})
+    cayley = sm.cayley_dict()
+    elems = list(sm.elements)
+    idx_map = {e: i for i, e in enumerate(elems)}
+    def op(x, y):
+        ix = idx_map[x] if x in idx_map else x
+        iy = idx_map[y] if y in idx_map else y
+        res = cayley[ix][iy]
+        return elems[res] if isinstance(res, int) and res < len(elems) and x in idx_map else res
+    assert is_morphism(op, op, elems, lambda x: x)

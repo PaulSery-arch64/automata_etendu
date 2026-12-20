@@ -1,261 +1,282 @@
-"""AST immuable pour expressions régulières, dérivées de Brzozowski et Thompson."""
+"""AST expressions régulières et construction NFA de Thompson."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from automata_extensions.fa.nfa import ExtendedNFA
+from automata.fa.nfa import NFA
 
 
 class RegexNode:
-    def nullable(self) -> bool:
-        raise NotImplementedError
-
-    def derivative(self, symbol: str) -> "RegexNode":
-        raise NotImplementedError
-
-    def simplify(self) -> "RegexNode":
-        return self
+    """Nœud abstrait d'expression régulière."""
 
     def alphabet(self) -> Set[str]:
         raise NotImplementedError
 
-    def to_nfa(self) -> Tuple[ExtendedNFA, str, Set[str]]:
+    def to_nfa(self) -> Tuple[NFA, str, Set[str]]:
         raise NotImplementedError
 
-    def to_dfa(self):
-        nfa, start, finals = self.to_nfa()
-        nfa_fixed = ExtendedNFA(
-            states=set(nfa.states),
-            input_symbols=set(nfa.input_symbols),
-            transitions={q: {s: set(t) for s, t in m.items()} for q, m in nfa.transitions.items()},
-            initial_state=start,
-            final_states=set(finals),
-        )
-        return nfa_fixed.determinize()
+    def pretty(self) -> str:
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)
-class Empty(RegexNode):
-    def nullable(self) -> bool:
-        return False
-
-    def derivative(self, symbol: str) -> RegexNode:
-        return self
+class EmptyNode(RegexNode):
+    """Langage vide ∅."""
 
     def alphabet(self) -> Set[str]:
         return set()
 
-    def to_nfa(self) -> Tuple[ExtendedNFA, str, Set[str]]:
-        nfa = ExtendedNFA(
-            states={"q0"},
-            input_symbols=set(),
-            transitions={"q0": {}},
-            initial_state="q0",
-            final_states=set(),
-        )
-        return nfa, "q0", set()
-
-    def __str__(self) -> str:
+    def pretty(self) -> str:
         return "∅"
 
+    def to_nfa(self) -> Tuple[NFA, str, Set[str]]:
+        s, f = "q0", "q1"
+        nfa = NFA(
+            states={s, f},
+            input_symbols=set(),
+            transitions={s: {}, f: {}},
+            initial_state=s,
+            final_states={f},
+        )
+        return nfa, s, {f}
+
 
 @dataclass(frozen=True)
-class Epsilon(RegexNode):
-    def nullable(self) -> bool:
-        return True
-
-    def derivative(self, symbol: str) -> RegexNode:
-        return Empty()
+class EpsilonNode(RegexNode):
+    """Mot vide ε."""
 
     def alphabet(self) -> Set[str]:
         return set()
 
-    def to_nfa(self) -> Tuple[ExtendedNFA, str, Set[str]]:
-        nfa = ExtendedNFA(
-            states={"q0"},
-            input_symbols=set(),
-            transitions={"q0": {}},
-            initial_state="q0",
-            final_states={"q0"},
-        )
-        return nfa, "q0", {"q0"}
-
-    def __str__(self) -> str:
+    def pretty(self) -> str:
         return "ε"
 
+    def to_nfa(self) -> Tuple[NFA, str, Set[str]]:
+        s, f = "q0", "q1"
+        nfa = NFA(
+            states={s, f},
+            input_symbols=set(),
+            transitions={s: {"": {f}}, f: {}},
+            initial_state=s,
+            final_states={f},
+        )
+        return nfa, s, {f}
+
 
 @dataclass(frozen=True)
-class Symbol(RegexNode):
-    char: str
+class SymbolNode(RegexNode):
+    """Symbole terminal unique."""
 
-    def nullable(self) -> bool:
-        return False
-
-    def derivative(self, symbol: str) -> RegexNode:
-        return Epsilon() if self.char == symbol else Empty()
+    symbol: str
 
     def alphabet(self) -> Set[str]:
-        return {self.char}
+        return {self.symbol}
 
-    def to_nfa(self) -> Tuple[ExtendedNFA, str, Set[str]]:
-        nfa = ExtendedNFA(
-            states={"q0", "q1"},
-            input_symbols={self.char},
-            transitions={"q0": {self.char: {"q1"}}, "q1": {}},
-            initial_state="q0",
-            final_states={"q1"},
+    def pretty(self) -> str:
+        return self.symbol
+
+    def to_nfa(self) -> Tuple[NFA, str, Set[str]]:
+        s, f = "q0", "q1"
+        nfa = NFA(
+            states={s, f},
+            input_symbols={self.symbol},
+            transitions={s: {self.symbol: {f}}, f: {}},
+            initial_state=s,
+            final_states={f},
         )
-        return nfa, "q0", {"q1"}
+        return nfa, s, {f}
 
-    def __str__(self) -> str:
-        return self.char
+
+def _merge_nfas(
+    parts: List[Tuple[NFA, str, Set[str]]],
+) -> Tuple[List[Dict[str, Dict[str, Set[str]]]], Set[str], List[Tuple[str, Set[str]]]]:
+    transitions: Dict[str, Dict[str, Set[str]]] = {}
+    states: Set[str] = set()
+    remapped: List[Tuple[str, Set[str]]] = []
+    counter = 0
+
+    for nfa, start, finals in parts:
+        mapping = {q: f"s{counter + i}" for i, q in enumerate(sorted(nfa.states, key=str))}
+        counter += len(mapping)
+        for old_q, new_q in mapping.items():
+            states.add(new_q)
+            transitions.setdefault(new_q, {})
+            for sym, targets in nfa.transitions.get(old_q, {}).items():
+                dest = transitions[new_q].setdefault(sym, set())
+                for t in targets:
+                    dest.add(mapping[t])
+        remapped.append((mapping[start], {mapping[f] for f in finals}))
+
+    return [transitions], states, remapped
 
 
 @dataclass(frozen=True)
-class Union(RegexNode):
+class ConcatNode(RegexNode):
+    """Concaténation gauche · droite."""
+
     left: RegexNode
     right: RegexNode
-
-    def nullable(self) -> bool:
-        return self.left.nullable() or self.right.nullable()
-
-    def derivative(self, symbol: str) -> RegexNode:
-        return Union(self.left.derivative(symbol), self.right.derivative(symbol)).simplify()
-
-    def simplify(self) -> RegexNode:
-        l = self.left.simplify()
-        r = self.right.simplify()
-        if isinstance(l, Empty):
-            return r
-        if isinstance(r, Empty):
-            return l
-        if l == r:
-            return l
-        return Union(l, r)
 
     def alphabet(self) -> Set[str]:
         return self.left.alphabet() | self.right.alphabet()
 
-    def to_nfa(self) -> Tuple[ExtendedNFA, str, Set[str]]:
-        n1, s1, f1 = self.left.to_nfa()
-        n2, s2, f2 = self.right.to_nfa()
-        states = {f"L_{q}" for q in n1.states} | {f"R_{q}" for q in n2.states} | {"U_start", "U_end"}
-        symbols = set(n1.input_symbols) | set(n2.input_symbols)
-        trans = {"U_start": {"": {f"L_{s1}", f"R_{s2}"}}, "U_end": {}}
-        for q in n1.states:
-            trans[f"L_{q}"] = {s: {f"L_{t}" for t in ts} for s, ts in n1.transitions.get(q, {}).items()}
-            if q in f1:
-                trans[f"L_{q}"].setdefault("", set()).add("U_end")
-        for q in n2.states:
-            trans[f"R_{q}"] = {s: {f"R_{t}" for t in ts} for s, ts in n2.transitions.get(q, {}).items()}
-            if q in f2:
-                trans[f"R_{q}"].setdefault("", set()).add("U_end")
-        nfa = ExtendedNFA(
-            states=states,
-            input_symbols=symbols,
-            transitions=trans,
-            initial_state="U_start",
-            final_states={"U_end"},
-        )
-        return nfa, "U_start", {"U_end"}
+    def pretty(self) -> str:
+        return f"({self.left.pretty()}{self.right.pretty()})"
 
-    def __str__(self) -> str:
-        return f"({self.left}|{self.right})"
+    def to_nfa(self) -> Tuple[NFA, str, Set[str]]:
+        left_nfa, l_start, l_finals = self.left.to_nfa()
+        right_nfa, r_start, r_finals = self.right.to_nfa()
+        buckets, states, [(ns, nf), (ms, mf)] = _merge_nfas(
+            [(left_nfa, l_start, l_finals), (right_nfa, r_start, r_finals)]
+        )
+        transitions = buckets[0]
+        for f in nf:
+            transitions.setdefault(f, {}).setdefault("", set()).add(ms)
+        alphabet = self.alphabet()
+        nfa = NFA(
+            states=states,
+            input_symbols=alphabet,
+            transitions=transitions,
+            initial_state=ns,
+            final_states=mf,
+        )
+        return nfa, ns, mf
 
 
 @dataclass(frozen=True)
-class Concat(RegexNode):
+class UnionNode(RegexNode):
+    """Union gauche | droite."""
+
     left: RegexNode
     right: RegexNode
-
-    def nullable(self) -> bool:
-        return self.left.nullable() and self.right.nullable()
-
-    def derivative(self, symbol: str) -> RegexNode:
-        first = Concat(self.left.derivative(symbol), self.right)
-        if self.left.nullable():
-            return Union(first, self.right.derivative(symbol)).simplify()
-        return first.simplify()
-
-    def simplify(self) -> RegexNode:
-        l = self.left.simplify()
-        r = self.right.simplify()
-        if isinstance(l, Empty) or isinstance(r, Empty):
-            return Empty()
-        if isinstance(l, Epsilon):
-            return r
-        if isinstance(r, Epsilon):
-            return l
-        return Concat(l, r)
 
     def alphabet(self) -> Set[str]:
         return self.left.alphabet() | self.right.alphabet()
 
-    def to_nfa(self) -> Tuple[ExtendedNFA, str, Set[str]]:
-        n1, s1, f1 = self.left.to_nfa()
-        n2, s2, f2 = self.right.to_nfa()
-        states = {f"L_{q}" for q in n1.states} | {f"R_{q}" for q in n2.states}
-        symbols = set(n1.input_symbols) | set(n2.input_symbols)
-        trans = {}
-        for q in n1.states:
-            trans[f"L_{q}"] = {s: {f"L_{t}" for t in ts} for s, ts in n1.transitions.get(q, {}).items()}
-            if q in f1:
-                trans[f"L_{q}"].setdefault("", set()).add(f"R_{s2}")
-        for q in n2.states:
-            trans[f"R_{q}"] = {s: {f"R_{t}" for t in ts} for s, ts in n2.transitions.get(q, {}).items()}
-        finals = {f"R_{q}" for q in f2}
-        nfa = ExtendedNFA(
-            states=states,
-            input_symbols=symbols,
-            transitions=trans,
-            initial_state=f"L_{s1}",
-            final_states=finals,
-        )
-        return nfa, f"L_{s1}", finals
+    def pretty(self) -> str:
+        return f"({self.left.pretty()}|{self.right.pretty()})"
 
-    def __str__(self) -> str:
-        return f"({self.left}{self.right})"
+    def to_nfa(self) -> Tuple[NFA, str, Set[str]]:
+        left_nfa, l_start, l_finals = self.left.to_nfa()
+        right_nfa, r_start, r_finals = self.right.to_nfa()
+        buckets, states, [(ns, nf), (ms, mf)] = _merge_nfas(
+            [(left_nfa, l_start, l_finals), (right_nfa, r_start, r_finals)]
+        )
+        transitions = buckets[0]
+        start, accept = "q_start", "q_accept"
+        states.update({start, accept})
+        transitions[start] = {"": {ns, ms}}
+        for f in nf | mf:
+            transitions.setdefault(f, {}).setdefault("", set()).add(accept)
+        nfa = NFA(
+            states=states,
+            input_symbols=self.alphabet(),
+            transitions=transitions,
+            initial_state=start,
+            final_states={accept},
+        )
+        return nfa, start, {accept}
 
 
 @dataclass(frozen=True)
-class Star(RegexNode):
+class StarNode(RegexNode):
+    """Étoile de Kleene e*."""
+
     child: RegexNode
-
-    def nullable(self) -> bool:
-        return True
-
-    def derivative(self, symbol: str) -> RegexNode:
-        return Concat(self.child.derivative(symbol), self).simplify()
-
-    def simplify(self) -> RegexNode:
-        c = self.child.simplify()
-        if isinstance(c, (Empty, Epsilon)):
-            return Epsilon()
-        if isinstance(c, Star):
-            return c
-        return Star(c)
 
     def alphabet(self) -> Set[str]:
         return self.child.alphabet()
 
-    def to_nfa(self) -> Tuple[ExtendedNFA, str, Set[str]]:
-        n, s, f = self.child.to_nfa()
-        states = {f"S_{q}" for q in n.states} | {"K_start", "K_end"}
-        trans = {"K_start": {"": {f"S_{s}", "K_end"}}, "K_end": {}}
-        for q in n.states:
-            trans[f"S_{q}"] = {sym: {f"S_{t}" for t in ts} for sym, ts in n.transitions.get(q, {}).items()}
-            if q in f:
-                trans[f"S_{q}"].setdefault("", set()).update({f"S_{s}", "K_end"})
-        nfa = ExtendedNFA(
-            states=states,
-            input_symbols=set(n.input_symbols),
-            transitions=trans,
-            initial_state="K_start",
-            final_states={"K_end"},
-        )
-        return nfa, "K_start", {"K_end"}
+    def pretty(self) -> str:
+        return f"({self.child.pretty()})*"
 
-    def __str__(self) -> str:
-        return f"({self.child})*"
+    def to_nfa(self) -> Tuple[NFA, str, Set[str]]:
+        child_nfa, c_start, c_finals = self.child.to_nfa()
+        buckets, states, [(ns, nf)] = _merge_nfas([(child_nfa, c_start, c_finals)])
+        transitions = buckets[0]
+        start, accept = "q_start", "q_accept"
+        states.update({start, accept})
+        transitions[start] = {"": {ns, accept}}
+        for f in nf:
+            transitions.setdefault(f, {}).setdefault("", set()).update({ns, accept})
+        nfa = NFA(
+            states=states,
+            input_symbols=self.alphabet(),
+            transitions=transitions,
+            initial_state=start,
+            final_states={accept},
+        )
+        return nfa, start, {accept}
+
+
+def repeat_node(node: RegexNode, min_count: int, max_count: Optional[int] = None) -> RegexNode:
+    """Développe une borne {m}, {m,} ou {m,n} en AST."""
+    if min_count < 0:
+        raise ValueError("min_count doit être positif ou nul")
+    if max_count is not None and max_count < min_count:
+        raise ValueError("max_count doit être >= min_count")
+
+    def concat_many(count: int) -> RegexNode:
+        if count == 0:
+            return EpsilonNode()
+        acc: RegexNode = node
+        for _ in range(count - 1):
+            acc = ConcatNode(acc, node)
+        return acc
+
+    base = concat_many(min_count)
+    if max_count is None:
+        return ConcatNode(base, StarNode(node))
+    acc = base
+    cur: RegexNode = EpsilonNode()
+    for _ in range(max_count - min_count):
+        cur = ConcatNode(EpsilonNode(), UnionNode(EpsilonNode(), ConcatNode(node, cur)))
+        # plus simple et exact : (ε | a(ε | a(...)))
+    # Construction explicite par union des longueurs [min_count, max_count]
+    variants: List[RegexNode] = [concat_many(k) for k in range(min_count, max_count + 1)]
+    out = variants[0]
+    for v in variants[1:]:
+        out = UnionNode(out, v)
+    return out
+
+
+EmptySet = EmptyNode
+Epsilon = EpsilonNode
+Symbol = SymbolNode
+Concat = ConcatNode
+Union = UnionNode
+Star = StarNode
+
+Empty = EmptyNode
+
+
+def _node_to_dfa(node: RegexNode):
+    raw = node.to_nfa()
+    nfa = raw[0] if isinstance(raw, tuple) else raw
+    if hasattr(nfa, "determinize"):
+        return nfa.determinize()
+    from automata_extensions.fa.dfa import ExtendedDFA
+    from automata.fa.dfa import DFA
+    dfa = DFA.from_nfa(nfa)
+    return ExtendedDFA(
+        states=dfa.states,
+        input_symbols=dfa.input_symbols,
+        transitions=dfa.transitions,
+        initial_state=dfa.initial_state,
+        final_states=dfa.final_states,
+    )
+RegexNode.to_dfa = _node_to_dfa
+
+EmptyNode.to_dfa = _node_to_dfa
+
+EpsilonNode.to_dfa = _node_to_dfa
+
+SymbolNode.to_dfa = _node_to_dfa
+
+ConcatNode.to_dfa = _node_to_dfa
+
+UnionNode.to_dfa = _node_to_dfa
+
+StarNode.to_dfa = _node_to_dfa
