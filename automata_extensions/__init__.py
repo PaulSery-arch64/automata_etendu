@@ -117,3 +117,5 @@ from .automata_ops_ext import (
 )
 
 from .pda_tm_ext import describe_machine, validate_word_symbols
+
+from .pdf_parity_ext import dfa_to_regular_grammar, is_infinite_dfa, is_universal_dfa, myhill_nerode_classes, prefix_closed_subautomaton, shuffle_words
