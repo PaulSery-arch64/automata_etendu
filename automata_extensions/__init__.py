@@ -107,3 +107,11 @@ from .regex_ops_ext import (
 
 from .conversions_ext import has_cycle_dfa, minimize_dfa, nfa_to_dfa_subset
 from .export_diagrams_ext import dfa_to_mermaid, dfa_to_svg
+
+from .automata_ops_ext import (
+    complement_dfa,
+    difference_dfa,
+    intersection_dfa,
+    summarize_automaton,
+    union_dfa,
+)
